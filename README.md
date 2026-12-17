@@ -58,3 +58,24 @@ dvc repro
 **Выбор модели.** Лучший R² (0.8066) и MAE 35.07 у gradient_boosting
 (500 / 4 / 2).
 Слабейший вариант — gradient_boosting с R² 0.7707.
+
+## ЛР3. Тесты, валидация данных и CI
+
+### Что проверяется и зачем
+- **Схема данных (`src/schema.py`)**: Pandera проверяет типы, диапазоны, обязательность и отсутствие пропусков с `lazy=True` на входе этапа `prepare`.
+- **Модуль предсказания (`src/predict.py`)**: единая точка загрузки модели и построения признаков (идентично пайплайну).
+- **HTTP-интерфейс (`src/api.py`)**: FastAPI с эндпоинтами `GET /health` и `POST /predict` и валидацией входа через Pydantic.
+- **CI (`.github/workflows/ci.yml`)**:
+  - `checks`: `uv sync --locked`, `ruff check .`, `ruff format --check .`, `pytest -q`.
+  - `pipeline`: `dvc pull`, `dvc repro`, `dvc status`, вывод метрик в сводку запуска и комментарием в PR.
+
+### Состав тестов (11 тестов в 4 файлах)
+- `tests/test_schema.py`: `test_valid_frame_passes`, `test_hour_out_of_range_is_rejected`, `test_negative_target_is_rejected`
+- `tests/test_featurize.py`: `test_leakage_columns_are_dropped`, `test_cyclic_hour_is_continuous`, `test_time_split_keeps_order`
+- `tests/test_predict.py`: `test_columns_match_model_order`, `test_missing_feature_becomes_empty_column`
+- `tests/test_api.py`: `test_health`, `test_predict_returns_one_number_per_record`, `test_invalid_hour_is_rejected`
+
+### Проверка работы CI
+- Ссылка на успешный запуск CI: _<вставить ссылку на Actions>_
+- Pull request с комментарием о метриках: _<вставить ссылку/скриншот PR>_
+- Опыт с намеренно сломанным тестом: _<краткое описание: сломан тест -> красный CI -> слияние заблокировано -> исправление -> зелёный CI>_
