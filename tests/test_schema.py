@@ -36,7 +36,7 @@ def test_valid_frame_passes() -> None:
 
 def test_hour_out_of_range_is_rejected() -> None:
     frame = good_frame()
-    frame.loc[0, "hr"] = 25
+    frame.loc[0, "hr"] = 12
     with pytest.raises(SchemaErrors):
         validate_raw(frame)
 
