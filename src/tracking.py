@@ -1,44 +1,61 @@
-"""Необязательная интеграция с MLflow.
+"""MLflow-трекинг. Включается только при заданном MLFLOW_TRACKING_URI."""
 
-Базовый пайплайн работает и без настроенного MLflow. Чтобы включить трекинг,
-задай MLFLOW_TRACKING_URI и MLFLOW_TRACKING_USERNAME/PASSWORD в окружении.
-"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+RUN_ID_FILE = Path("reports/run_id.txt")
+MODEL_URI_FILE = Path("reports/model_uri.txt")
+
+
+def enabled() -> bool:
+    return bool(os.environ.get("MLFLOW_TRACKING_URI"))
 
 
 def start_run(experiment: str, params: dict) -> None:
-    import os
-
-    if not os.getenv("MLFLOW_TRACKING_URI"):
+    if not enabled():
         return
     import mlflow
 
-    mlflow.set_tracking_uri(os.environ["MLFLOW_TRACKING_URI"])
     mlflow.set_experiment(experiment)
-    mlflow.start_run()
+    run = mlflow.start_run(run_name=params.get("model"))
     mlflow.log_params(params)
+    RUN_ID_FILE.parent.mkdir(parents=True, exist_ok=True)
+    RUN_ID_FILE.write_text(run.info.run_id, encoding="utf-8")
 
 
 def log_model(model, feature_names: list[str], sample) -> None:
-    import os
-
-    if not os.getenv("MLFLOW_TRACKING_URI"):
+    if not enabled():
         return
-    from mlflow.sklearn import log_model as log_sklearn_model
+    import cloudpickle
+    import mlflow.sklearn
+    import pandas
+    import sklearn
+    from mlflow.models import infer_signature
 
-    log_sklearn_model(
+    example = sample[feature_names]
+    info = mlflow.sklearn.log_model(
         model,
-        "model",
-        input_example=sample,
-        skops_trusted_types=["sklearn.tree._tree.Tree"],
+        name="model",
+        signature=infer_signature(example, model.predict(example)),
+        input_example=example.head(3),
+        serialization_format="cloudpickle",
+        # окружение задаётся явным списком, а не угадывается MLflow
+        pip_requirements=[
+            f"scikit-learn=={sklearn.__version__}",
+            f"pandas=={pandas.__version__}",
+            f"cloudpickle=={cloudpickle.__version__}",
+        ],
     )
+    MODEL_URI_FILE.write_text(info.model_uri, encoding="utf-8")
 
 
 def log_metrics(metrics: dict) -> None:
-    import os
-
-    if not os.getenv("MLFLOW_TRACKING_URI"):
+    if not enabled() or not RUN_ID_FILE.exists():
         return
     import mlflow
 
-    with mlflow.start_run():
+    run_id = RUN_ID_FILE.read_text(encoding="utf-8").strip()
+    with mlflow.start_run(run_id=run_id):
         mlflow.log_metrics(metrics)

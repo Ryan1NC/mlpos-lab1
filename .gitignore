@@ -3,3 +3,6 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+reports/run_id.txt
+reports/model_uri.txt
