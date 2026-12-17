@@ -1,81 +1,41 @@
-# ЛР1. Воспроизводимый проект: Bike Sharing (вариант 1)
+# MLOps — Лабораторная работа 3. Тесты, валидация данных и непрерывная интеграция
 
-## Постановка задачи
-Регрессия: предсказание числа аренд велосипедов за час (`cnt`) по погодным,
-календарным и временным признакам. Источник — UCI Bike Sharing Dataset.
+Репозиторий продолжает проект из ЛР2 (`Bike Sharing` — почасовой прогноз аренд велосипедов). В этой работе добавлены декларативная валидация входных данных, автоматические тесты, модуль предсказания с HTTP-интерфейсом и пайплайн непрерывной интеграции (CI) в GitHub Actions.
 
-## Структура
-- `src/` — этапы обработки и обучения;
-- `notebooks/` — рабочий ноутбук Colab;
-- `tests/` — автоматические проверки;
-- `data/` — исходные и обработанные данные (содержимое управляется DVC);
-- `models/` — обученная модель;
-- `reports/` — метрики и данные для графика;
-- `params.yaml` — параметры проекта;
-- `dvc.yaml` — граф зависимостей.
+## Что проверяется и зачем
 
-## Воспроизведение
-1. Установить зависимости из `uv.lock`.
-2. Настроить секреты Colab и DVC remote.
-3. Выполнить `dvc pull`.
-4. Выполнить `dvc repro`.
-5. Посмотреть `reports/metrics.json`.
+- **Валидация данных (`src/schema.py`)** — схема Pandera описывает ожидаемые типы, допустимые диапазоны и отсутствие пропусков в исходной таблице. Проверка выполняется с `lazy=True` на входе этапа `prepare`, чтобы сразу собрать все нарушения (колонку, правило, значение и индекс строки) и остановить пайплайн до обучения на испорченных данных.
+- **Модуль предсказания (`src/predict.py`)** — выносит инференс в отдельный CLI-модуль (поддерживает локальный файл `models/model.joblib` и загрузку модели из реестра MLflow по алиасу). Признаки строятся тем же кодом (`src.featurize.build`), что и при обучении, что исключает расхождение порядка и состава колонок.
+- **HTTP-интерфейс (`src/api.py`)** — минимальный сервис на FastAPI с эндпоинтами `GET /health` и `POST /predict`. Входные данные валидируются через Pydantic (`Observation`), поэтому некорректные значения (например, час `hr > 23`) отклоняются с кодом `422` ещё до обращения к модели.
+- **Непрерывная интеграция (`.github/workflows/ci.yml`)** — запускается на каждый `pull_request` и `push` в `main` и состоит из двух заданий:
+  - `checks` — установка окружения строго из `uv.lock` (`uv sync --locked`), проверка линтером (`ruff check .`), проверка форматирования (`ruff format --check .`) и запуск тестов (`uv run pytest -q`).
+  - `pipeline` — выполняется после `checks`: подтягивает данные из DagsHub (`dvc pull`), воспроизводит пайплайн (`dvc repro`), проверяет отсутствие неактуальных стадий (`dvc status`), выводит метрики в сводку запуска (`GITHUB_STEP_SUMMARY`) и публикует их комментарием к pull request.
 
-## Версии данных
-- `data-2011`: записи за 2011 год.
-- `data-2012`: записи за 2011–2012 годы.
+## Состав тестов
 
-Для возврата к версии:
-```bash
-git checkout data-2011
-dvc checkout
-dvc repro
-```
+Всего написано **11 тестов** в четырёх модулях (покрывают схему, подготовку признаков, инференс и HTTP-интерфейс):
 
-## Метрики
-После выполнения пайплайна метрики находятся в `reports/metrics.json`.
+| Файл | Тест | Что проверяет |
+| :--- | :--- | :--- |
+| `tests/test_schema.py` | `test_valid_frame_passes` | Корректная таблица проходит валидацию Pandera |
+| `tests/test_schema.py` | `test_hour_out_of_range_is_rejected` | Значение `hr` вне диапазона `[0, 23]` вызывает `SchemaErrors` |
+| `tests/test_schema.py` | `test_negative_target_is_rejected` | Отрицательное значение целевой переменной `cnt` отклоняется |
+| `tests/test_featurize.py` | `test_leakage_columns_are_dropped` | Колонки-утечки (`casual`, `registered`) удаляются, цель остаётся последней |
+| `tests/test_featurize.py` | `test_cyclic_hour_is_continuous` | Создаются `hr_sin` и `hr_cos`, выполняется $\sin^2 + \cos^2 = 1$ |
+| `tests/test_featurize.py` | `test_time_split_keeps_order` | Разбиение по времени не перемешивает прошлое и будущее |
+| `tests/test_predict.py` | `test_columns_match_model_order` | Порядок и состав колонок совпадают с ожидаемым моделью |
+| `tests/test_predict.py` | `test_missing_feature_becomes_empty_column` | Отсутствующий признак добавляется пустой колонкой (`NaN`) |
+| `tests/test_api.py` | `test_health` | `GET /health` возвращает `200` и `{"status": "ok"}` |
+| `tests/test_api.py` | `test_predict_returns_one_number_per_record` | `POST /predict` возвращает по одному неотрицательному прогнозу на запись |
+| `tests/test_api.py` | `test_invalid_hour_is_rejected` | Некорректный час (`hr=42`) отклоняется с HTTP `422` |
 
-## ЛР2. Эксперименты и реестр моделей
+Тесты в `tests/test_api.py` используют `TestClient` (без запуска сервера) и автоматически пропускаются, если файл `models/model.joblib` отсутствует — это позволяет CI оставаться зелёным на чистой машине без данных.
 
-Эксперимент: [bike-sharing в MLflow](https://dagshub.com/Ryan1NC/mlpos-lab1.mlflow).
-Данные: 2011 год, разбиение по времени.
+## Проверка схемы на испорченных данных
 
-| № | Модель | Деревья / глубина / лист | R² | MAE | RMSE | Время, с |
-|---|---|---|---|---|---|---|
-| 1 | random_forest | 300 / 16 / 2 | 0.7912 | 35.75 | 54.57 | 64 |
-| 2 | random_forest | 600 / 24 / 1 | 0.7883 | 35.93 | 54.94 | 86 |
-| 3 | gradient_boosting | 300 / 3 / 2 | 0.7707 | 39.90 | 57.18 | 31 |
-| 4 | gradient_boosting | 500 / 4 / 2 | 0.8066 | 35.07 | 52.51 | 32 |
-| 5 | gradient_boosting | 800 / 5 / 4 | 0.7883 | 36.15 | 54.93 | 40 |
+При передаче в `validate_raw` таблицы с некорректным часом (`hr = 42` в строке `0`) и отрицательной целью (`cnt = -7` в строке `1`) Pandera с `lazy=True` формирует таблицу всех нарушений (`err.failure_cases`):
 
-![Сравнение запусков](docs/lr2_compare.png)
-
-| Алиас | Версия | Модель | R² |
-|---|---|---|---|
-| champion | 1 | gradient_boosting 800/5/4 | 0.9116 |
-| challenger | 5 | gradient_boosting 300/3/2 | 0.7707 |
-
-**Выбор модели.** Лучший R² (0.8066) и MAE 35.07 у gradient_boosting
-(500 / 4 / 2).
-Слабейший вариант — gradient_boosting с R² 0.7707.
-
-## ЛР3. Тесты, валидация данных и CI
-
-### Что проверяется и зачем
-- **Схема данных (`src/schema.py`)**: Pandera проверяет типы, диапазоны, обязательность и отсутствие пропусков с `lazy=True` на входе этапа `prepare`.
-- **Модуль предсказания (`src/predict.py`)**: единая точка загрузки модели и построения признаков (идентично пайплайну).
-- **HTTP-интерфейс (`src/api.py`)**: FastAPI с эндпоинтами `GET /health` и `POST /predict` и валидацией входа через Pydantic.
-- **CI (`.github/workflows/ci.yml`)**:
-  - `checks`: `uv sync --locked`, `ruff check .`, `ruff format --check .`, `pytest -q`.
-  - `pipeline`: `dvc pull`, `dvc repro`, `dvc status`, вывод метрик в сводку запуска и комментарием в PR.
-
-### Состав тестов (11 тестов в 4 файлах)
-- `tests/test_schema.py`: `test_valid_frame_passes`, `test_hour_out_of_range_is_rejected`, `test_negative_target_is_rejected`
-- `tests/test_featurize.py`: `test_leakage_columns_are_dropped`, `test_cyclic_hour_is_continuous`, `test_time_split_keeps_order`
-- `tests/test_predict.py`: `test_columns_match_model_order`, `test_missing_feature_becomes_empty_column`
-- `tests/test_api.py`: `test_health`, `test_predict_returns_one_number_per_record`, `test_invalid_hour_is_rejected`
-
-### Проверка работы CI
-- Ссылка на успешный запуск CI: _<вставить ссылку на Actions>_
-- Pull request с комментарием о метриках: _<вставить ссылку/скриншот PR>_
-- Опыт с намеренно сломанным тестом: _<краткое описание: сломан тест -> красный CI -> слияние заблокировано -> исправление -> зелёный CI>_
+```text
+schema_context column                       check  check_number  failure_case  index
+        Column     hr             in_range(0, 23)             0            42      0
+        Column    cnt greater_than_or_equal_to(0)             0            -7      1
