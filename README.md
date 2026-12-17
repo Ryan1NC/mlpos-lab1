@@ -39,3 +39,9 @@
 schema_context column                       check  check_number  failure_case  index
         Column     hr             in_range(0, 23)             0            42      0
         Column    cnt greater_than_or_equal_to(0)             0            -7      1
+
+
+## Пример отправки сломанного теста
+<img width="1229" height="821" alt="image" src="https://github.com/user-attachments/assets/6ceff1b1-0918-453d-8560-f289b4ba9eef" />
+<img width="1212" height="535" alt="image" src="https://github.com/user-attachments/assets/199359f7-09ec-4eed-9358-97e9087af39f" />
+
