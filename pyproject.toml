@@ -12,6 +12,8 @@ dependencies = [
     "dvc[s3]>=3.55",
     "mlflow>=3.0",
     "pandera>=0.22",
+    "fastapi>=0.162.5",
+    "pydantic>=2.14.3",
 ]
 
 [dependency-groups]
@@ -19,6 +21,7 @@ dev = [
     "ruff>=0.7",
     "pre-commit>=4.0",
     "pytest>=8.3",
+    "httpx>=0.29.0",
 ]
 
 [build-system]
