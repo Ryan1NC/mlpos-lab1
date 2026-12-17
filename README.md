@@ -31,6 +31,10 @@
 
 Тесты в `tests/test_api.py` используют `TestClient` (без запуска сервера) и автоматически пропускаются, если файл `models/model.joblib` отсутствует — это позволяет CI оставаться зелёным на чистой машине без данных.
 
+## Пример отправки сломанного теста
+<img width="1229" height="821" alt="image" src="https://github.com/user-attachments/assets/6ceff1b1-0918-453d-8560-f289b4ba9eef" />
+<img width="1212" height="535" alt="image" src="https://github.com/user-attachments/assets/199359f7-09ec-4eed-9358-97e9087af39f" />
+
 ## Проверка схемы на испорченных данных
 
 При передаче в `validate_raw` таблицы с некорректным часом (`hr = 42` в строке `0`) и отрицательной целью (`cnt = -7` в строке `1`) Pandera с `lazy=True` формирует таблицу всех нарушений (`err.failure_cases`):
@@ -40,8 +44,4 @@ schema_context column                       check  check_number  failure_case  i
         Column     hr             in_range(0, 23)             0            42      0
         Column    cnt greater_than_or_equal_to(0)             0            -7      1
 
-
-## Пример отправки сломанного теста
-<img width="1229" height="821" alt="image" src="https://github.com/user-attachments/assets/6ceff1b1-0918-453d-8560-f289b4ba9eef" />
-<img width="1212" height="535" alt="image" src="https://github.com/user-attachments/assets/199359f7-09ec-4eed-9358-97e9087af39f" />
 
